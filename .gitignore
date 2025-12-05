@@ -1,0 +1,45 @@
+# Build outputs
+bin/
+obj/
+
+# IDE
+.idea/
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Rider
+*.sln.iml
+
+# VS Code
+.vscode/
+
+# Project specific
+shelf/
+
+# NuGet
+*.nupkg
+packages/
+
+# Debug files
+*.pdb
+*.log
+
+# OS generated
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Test outputs
+output/
+*-convert/
+
+# DLL (built separately)
+jpegls-decoder.dll
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
