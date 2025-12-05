@@ -11,21 +11,41 @@ namespace JpeglsDicomDecodeTest
             Console.WriteLine("=== Hologic DICOM JPEG-LS Decoder Test ===\n");
 
             // 检查命令行参数
-            if (args.Length < 1)
+            if (args == null || args.Length < 1)
             {
-                Console.WriteLine("Usage: jpegls-dicom-decode-test <dicom-file-path> [output-directory]");
+                Console.WriteLine("Usage: jpegls-dicom-decode-test <dicom-file-path> [output-directory] [--native|--fodicom]");
+                Console.WriteLine("\nOptions:");
+                Console.WriteLine("  --native    Use native vcp-utility-win.dll decoder");
+                Console.WriteLine("  --fodicom   Use fo-dicom.Codecs decoder (default)");
                 Console.WriteLine("\nExample:");
                 Console.WriteLine("  jpegls-dicom-decode-test sample.dcm");
                 Console.WriteLine("  jpegls-dicom-decode-test sample.dcm ./output");
+                Console.WriteLine("  jpegls-dicom-decode-test sample.dcm ./output --native");
                 return;
             }
             
             string dicomFilePath = args[0];
-            string outputDirectory = args.Length > 1 ? args[1] : "./output";
+            string outputDirectory = args.Length > 1 && !args[1].StartsWith("--") ? args[1] : "./output";
+            
+            // 解析解码器选项
+            foreach (var arg in args)
+            {
+                if (arg.Equals("--native", StringComparison.OrdinalIgnoreCase))
+                {
+                    JpegLsDecoder.CurrentDecoder = JpegLsDecoder.DecoderType.Native;
+                }
+                else if (arg.Equals("--fodicom", StringComparison.OrdinalIgnoreCase))
+                {
+                    JpegLsDecoder.CurrentDecoder = JpegLsDecoder.DecoderType.FoDicom;
+                }
+            }
+            
+            Console.WriteLine($"Using decoder: {JpegLsDecoder.CurrentDecoder}\n");
             // string dicomFilePath = "D:\\Series\\hologic-dicom\\Series 73100000 [MG - R MLO Tomosynthesis Reconstruction]\\1.3.6.1.4.1.5962.99.1.1509720609.285090952.1740971508257.61.0.dcm";
             // string outputDirectory =
             //     "D:\\Series\\hologic-dicom\\Series 73100000 [MG - R MLO Tomosynthesis Reconstruction]-convert";
-            
+            // JpegLsDecoder.CurrentDecoder = JpegLsDecoder.DecoderType.FoDicom;
+            //
             // if(args != null && args.Length > 1)
             // {
             //     dicomFilePath = args[0];
@@ -81,12 +101,12 @@ namespace JpeglsDicomDecodeTest
                 for (int i = 0; i < frames.Count; i++)
                 {
                     var frame = frames[i];
-                    Console.WriteLine($"\nProcessing frame {i + 1}/{frames.Count}:");
-                    Console.WriteLine($"  Dimensions: {frame.Width}x{frame.Height}");
-                    Console.WriteLine($"  Bits Stored: {frame.BitsStored}");
-                    Console.WriteLine($"  NEAR Value: {frame.NearValue}");
-                    Console.WriteLine($"  Pixel Spacing: {frame.PixelSpacing:F4}");
-                    Console.WriteLine($"  Slice Location: {frame.SliceLocation:F4}");
+                    Console.WriteLine($"Processing frame {i + 1}/{frames.Count}:");
+                    Console.WriteLine($"Dimensions: {frame.Width}x{frame.Height}");
+                    Console.WriteLine($"Bits Stored: {frame.BitsStored}");
+                    Console.WriteLine($"NEAR Value: {frame.NearValue}");
+                    Console.WriteLine($"Pixel Spacing: {frame.PixelSpacing:F4}");
+                    Console.WriteLine($"Slice Location: {frame.SliceLocation:F4}");
 
                     try
                     {
