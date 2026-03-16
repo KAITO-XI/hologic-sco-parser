@@ -15,26 +15,52 @@ namespace JpeglsDicomDecodeTest
     {
         // Hologic私有组标识
         private const ushort HologicPrivateGroup = 0x7E01;
+        private const string HologicPrivateCreator = "HOLOGIC, Inc.";
+        private static bool _privateTagsRegistered = false;
         
         /// <summary>
-        /// 获取Hologic私有创建者字符串
+        /// 注册Hologic私有标签到fo-dicom字典
         /// </summary>
-        private static string GetHologicPrivateCreator(DicomDataset dataset)
+        public static void RegisterHologicPrivateTags()
         {
-            // 从 (7E01,0010) 标签中读取私有创建者字符串
-            var creatorTag = new DicomTag(HologicPrivateGroup, 0x0010);
-            return dataset.GetSingleValueOrDefault(creatorTag, "HOLOGIC, Inc.");
-        }
-        
-        /// <summary>
-        /// 获取Hologic私有标签
-        /// </summary>
-        private static DicomTag GetHologicPrivateTag(DicomDataset dataset, ushort element)
-        {
-            // 在fo-dicom中,私有标签通过DicomTag构造函数创建
-            // 格式: DicomTag(group, element, privateCreator)
-            var privateCreator = GetHologicPrivateCreator(dataset);
-            return new DicomTag(HologicPrivateGroup, element, privateCreator);
+            if (_privateTagsRegistered)
+                return;
+                
+            // 创建私有字典条目
+            var privateCreator = DicomDictionary.Default.GetPrivateCreator(HologicPrivateCreator);
+            
+            // 注册 7E01,1010 为 SQ (高分辨率序列)
+            DicomDictionary.Default.Add(new DicomDictionaryEntry(
+                new DicomTag(HologicPrivateGroup, 0x1010, privateCreator),
+                "Full Resolution Pixel Data Sequence",
+                "FullResolutionPixelDataSequence",
+                DicomVM.VM_1,
+                false,
+                DicomVR.SQ
+            ));
+            
+            // 注册 7E01,1011 为 SQ (低分辨率序列)
+            DicomDictionary.Default.Add(new DicomDictionaryEntry(
+                new DicomTag(HologicPrivateGroup, 0x1011, privateCreator),
+                "Low Resolution Pixel Data Sequence",
+                "LowResolutionPixelDataSequence",
+                DicomVM.VM_1,
+                false,
+                DicomVR.SQ
+            ));
+            
+            // 注册 7E01,1012 为 OB (像素数据)
+            DicomDictionary.Default.Add(new DicomDictionaryEntry(
+                new DicomTag(HologicPrivateGroup, 0x1012, privateCreator),
+                "Imaging Data",
+                "ImagingData",
+                DicomVM.VM_1,
+                false,
+                DicomVR.OB
+            ));
+            
+            _privateTagsRegistered = true;
+            Console.WriteLine("Hologic private tags registered successfully.");
         }
 
         /// <summary>
@@ -49,18 +75,13 @@ namespace JpeglsDicomDecodeTest
                 if (!manufacturer.Contains("HOLOGIC", StringComparison.OrdinalIgnoreCase))
                     return false;
 
-                // 使用私有创建者获取私有标签
-                // 从(7E01,0010)获取私有创建者,构造私有标签
+                // 使用fo-dicom标准方式获取私有标签
                 // 7E01,1010 是主要的像素数据序列
-                // 7E01,1011 是低分辨率序列(可选,如果存在)
-                var pixelDataSequence = GetHologicPrivateTag(dataset, 0x1010);
-                var lowResSequence = GetHologicPrivateTag(dataset, 0x1011);
+                // 7E01,1011 是低分辨率序列(可选)
+                var pixelDataTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1010, HologicPrivateCreator));
+                var lowResTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1011, HologicPrivateCreator));
                 
-                // Console.WriteLine($"DEBUG: Checking tags - pixelDataSequence: {pixelDataSequence}, lowResSequence: {lowResSequence}");
-                // Console.WriteLine($"DEBUG: Contains pixelDataSequence: {dataset.Contains(pixelDataSequence)}");
-                // Console.WriteLine($"DEBUG: Contains lowResSequence: {dataset.Contains(lowResSequence)}");
-                
-                return dataset.Contains(pixelDataSequence) || dataset.Contains(lowResSequence);
+                return dataset.Contains(pixelDataTag) || dataset.Contains(lowResTag);
             }
             catch
             {
@@ -73,6 +94,9 @@ namespace JpeglsDicomDecodeTest
         /// </summary>
         public static List<HologicFrameData> ParseHologicMultiFrameDicom(string filePath, bool useHighResolution = true)
         {
+            // 注册私有Tag
+            RegisterHologicPrivateTags();
+            
             var dicomFile = DicomFile.Open(filePath);
             var dataset = dicomFile.Dataset;
 
@@ -81,18 +105,16 @@ namespace JpeglsDicomDecodeTest
                 throw new InvalidOperationException("Not a Hologic multi-frame DICOM file");
             }
 
-            // 1. 使用私有创建者获取私有标签
-            // useHighResolution为true时使用7E01,xx10(主序列)
-            // 为false时使用7E01,xx11(低分辨率序列)
-            var pixelDataSequence = GetHologicPrivateTag(dataset, 0x1010);
-            var lowResSequence = GetHologicPrivateTag(dataset, 0x1011);
-            var privatePixelData = GetHologicPrivateTag(dataset, 0x1012);
+            // 1. 使用fo-dicom标准方式获取私有标签
+            var highResTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1010, HologicPrivateCreator));
+            var lowResTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1011, HologicPrivateCreator));
+            var pixelDataTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1012, HologicPrivateCreator));
             
-            var sequenceTag = useHighResolution ? pixelDataSequence : lowResSequence;
+            var sequenceTag = useHighResolution ? highResTag : lowResTag;
             if (!dataset.Contains(sequenceTag))
             {
                 // 如果请求的分辨率不存在,尝试另一个
-                sequenceTag = useHighResolution ? lowResSequence : pixelDataSequence;
+                sequenceTag = useHighResolution ? lowResTag : highResTag;
                 if (!dataset.Contains(sequenceTag))
                 {
                     throw new InvalidOperationException("No resolution data found");
@@ -109,9 +131,11 @@ namespace JpeglsDicomDecodeTest
             
             foreach (var item in sequence.Items)
             {
-                if (item.Contains(privatePixelData))
+                // 在序列项中获取私有标签
+                var itemPixelDataTag = item.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1012, HologicPrivateCreator));
+                if (item.Contains(itemPixelDataTag))
                 {
-                    var privateData = item.GetValues<byte>(privatePixelData);
+                    var privateData = item.GetValues<byte>(itemPixelDataTag);
                     Console.WriteLine($"Item contains {privateData.Length} bytes");
                     dataList.AddRange(privateData);
                 }
