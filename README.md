@@ -2,66 +2,6 @@
 
 Parse Hologic breast tomosynthesis SCO (Secondary Capture Object) files and export frames as PNG images.
 
-## Quick Start
-
-### 1. Build
-
-```bash
-dotnet build --configuration Release
-```
-
-### 2. Copy Dependencies
-
-Copy `jpegls-decoder.dll` to the build output directory:
-
-```bash
-copy d:\vcp-utility\output\win\jpegls-decoder.dll .\bin\Release\net8.0\
-```
-
-### 3. Run
-
-```bash
-# Basic usage
-.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm
-
-# Specify output directory
-.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm ./output
-
-# Use native decoder
-.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm ./output --native
-```
-
-### Usage
-
-```
-USAGE:
-  hologic-sco-parser <dicom-file> [output-dir] [options]
-
-ARGUMENTS:
-  <dicom-file>    Path to Hologic SCO DICOM file (.dcm)
-  [output-dir]    Output directory for PNG frames (default: ./output)
-
-OPTIONS:
-  --fodicom       Use fo-dicom decoder (default)
-  --native        Use native jpegls-decoder.dll
-
-REQUIREMENTS:
-  - jpegls-decoder.dll must be in the same directory as the executable
-  - Source: d:\vcp-utility\output\win\jpegls-decoder.dll
-```
-
-### Output
-
-The tool generates PNG files for each frame in the output directory:
-
-```
-output/
-└── sample/
-    ├── frame_0000_normalized.png
-    ├── frame_0001_normalized.png
-    └── ...
-```
-
 ---
 
 ## Updates
@@ -288,28 +228,40 @@ jpegls-dicom-decode-test/
 3.1 使用测试脚本自动完成构建和测试：
 cd "d:\Cursor Workspace\jpegls-dicom-decode-test"
 .\test-hologic.ps1 <your-hologic-dicom-file.dcm>
-示例：
-# 使用默认输出目录
-.\test-hologic.ps1 sample.dcm
-# 指定输出目录
-.\test-hologic.ps1 sample.dcm ./my_output
-3.2 如果需要手动运行，执行以下步骤：
-# 1. 复制 DLL
-Copy-Item "d:\vcp-utility\output\win\jpegls-decoder.dll" .
 
-# 2. 构建项目
+3. Demo使用说明
+3.1 Build
 dotnet build --configuration Release
+3.2 拷贝依赖
+复制 jpegls-decoder.dll 到build路径
+copy d:\vcp-utility\output\win\jpegls-decoder.dll .\bin\Release\net8.0\
+3.3 快速开始
+# 基础用法
+.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm
 
-# 3. 复制 DLL 到输出目录
-Copy-Item jpegls-decoder.dll .\bin\Release\net8.0\
-Copy-Item jpegls-decoder.dll .\bin\Debug\net8.0\
+# 指定 output 路径
+.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm ./output
 
-# 4. 运行程序
-dotnet run --configuration Release -- <dicom-file> [output-dir]
-3.3 输出文件
+# 使用 native 解码器
+.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm ./output --native
+3.4 使用方法
+# 用法:
+hologic-sco-parser <dicom-file> [output-dir] [options]
+
+# 参数:
+<dicom-file>    Path to Hologic SCO DICOM file (.dcm)
+[output-dir]    Output directory for PNG frames (default: ./output)
+
+# jpg解码选项:
+--fodicom       Use fo-dicom decoder (default)
+--native        Use native jpegls-decoder.dll
+
+要求:
+jpegls-decoder.dll 必须和可执行文件处于同一路径
+3.5 输出文件
 程序会在输出目录生成以下文件：
-单帧 PNG（8位归一化）
-- frame_0000_normalized.png
-- frame_0001_normalized.png
-- ...
-- 像素值自动归一化到 0-255
+output/
+└── sample/
+    ├── frame_0000_normalized.png
+    ├── frame_0001_normalized.png
+    └── ...
