@@ -63,28 +63,47 @@ namespace JpeglsDicomDecodeTest
             Console.WriteLine("Hologic private tags registered successfully.");
         }
 
+        // SCO 数据的 SOP Class UID 不规范，不强制校验
+
         /// <summary>
         /// 检查是否为Hologic多帧DICOM文件
         /// </summary>
         public static bool IsHologicMultiFrameDicom(DicomDataset dataset)
         {
+            return IsHologicMultiFrameDicom(dataset, out _);
+        }
+
+        /// <summary>
+        /// 检查是否为Hologic多帧SCO DICOM文件，reason返回拒绝原因
+        /// </summary>
+        public static bool IsHologicMultiFrameDicom(DicomDataset dataset, out string reason)
+        {
+            reason = string.Empty;
             try
             {
                 // 检查制造商
                 var manufacturer = dataset.GetSingleValueOrDefault(DicomTag.Manufacturer, string.Empty);
                 if (!manufacturer.Contains("HOLOGIC", StringComparison.OrdinalIgnoreCase))
+                {
+                    reason = $"Not a Hologic file (Manufacturer: '{manufacturer}')";
                     return false;
+                }
 
-                // 使用fo-dicom标准方式获取私有标签
-                // 7E01,1010 是主要的像素数据序列
-                // 7E01,1011 是低分辨率序列(可选)
+                // 检查私有像素数据序列是否存在（SCO 的核心特征）
                 var pixelDataTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1010, HologicPrivateCreator));
                 var lowResTag = dataset.GetPrivateTag(new DicomTag(HologicPrivateGroup, 0x1011, HologicPrivateCreator));
-                
-                return dataset.Contains(pixelDataTag) || dataset.Contains(lowResTag);
+
+                if (!dataset.Contains(pixelDataTag) && !dataset.Contains(lowResTag))
+                {
+                    reason = "Hologic file but missing private pixel data sequence (7E01,1010 / 7E01,1011)";
+                    return false;
+                }
+
+                return true;
             }
             catch
             {
+                reason = "Failed to read DICOM tags";
                 return false;
             }
         }
@@ -100,9 +119,9 @@ namespace JpeglsDicomDecodeTest
             var dicomFile = DicomFile.Open(filePath);
             var dataset = dicomFile.Dataset;
 
-            if (!IsHologicMultiFrameDicom(dataset))
+            if (!IsHologicMultiFrameDicom(dataset, out string rejectReason))
             {
-                throw new InvalidOperationException("Not a Hologic multi-frame DICOM file");
+                throw new InvalidOperationException($"Not a valid Hologic SCO file: {rejectReason}");
             }
 
             // 1. 使用fo-dicom标准方式获取私有标签
@@ -151,6 +170,14 @@ namespace JpeglsDicomDecodeTest
 
             // 3. 提取元数据
             int frameCount = BitConverter.ToUInt16(data, 20);
+
+            if (frameCount <= 1)
+            {
+                throw new InvalidOperationException(
+                    $"Single-frame data (frameCount={frameCount}) is not supported. " +
+                    "This parser is designed for multi-frame Hologic SCO data.");
+            }
+
             int columns = BitConverter.ToUInt16(data, 24);
             int rows = BitConverter.ToUInt16(data, 28);
             byte bitsStored = data[32];
@@ -164,14 +191,8 @@ namespace JpeglsDicomDecodeTest
             // 4. 构建JPEG-LS头
             byte[] jpeglsHeader = BuildJpegLsHeader(rows, columns, bitsStored, nearValue);
 
-            // 5. 定位帧偏移
-            int offsetTableStart = data.Length - 1024;
-            int[] frameOffsets = new int[frameCount + 1];
-            
-            for (int i = 0; i <= frameCount; i++)
-            {
-                frameOffsets[i] = BitConverter.ToInt32(data, offsetTableStart + i * 4);
-            }
+            // 5. 定位帧偏移 - 支持 TC 和 TV 两种格式
+            int[] frameOffsets = LocateFrameOffsets(data, frameCount);
 
             // 6. 重构每一帧的JPEG-LS数据
             var frames = new List<HologicFrameData>();
@@ -264,6 +285,61 @@ namespace JpeglsDicomDecodeTest
                 0x00,                           // ILV: 交织模式 = 0
                 0x00                            // Al/Ah: 点变换 = 0
             };
+        }
+
+        /// <summary>
+        /// TC 格式: offset table 在 data 末尾前 1024 字节的固定位置
+        /// TV 格式: offset table 在 data 末尾，大小为 (frameCount+1)*4 字节
+        /// 通过验证 offset 值的有效性来自动检测格式
+        /// </summary>
+        private static int[] LocateFrameOffsets(byte[] data, int frameCount)
+        {
+            int headerEnd = 40 + frameCount * 24;
+            int entryCount = frameCount + 1;
+
+            int tcTableStart = data.Length - 1024;
+            if (TryReadOffsetTable(data, tcTableStart, entryCount, headerEnd, out int[] tcOffsets))
+            {
+                Console.WriteLine($"Offset table: TC format (at data.Length - 1024)");
+                return tcOffsets;
+            }
+
+            int tvTableStart = data.Length - entryCount * 4;
+            if (TryReadOffsetTable(data, tvTableStart, entryCount, headerEnd, out int[] tvOffsets))
+            {
+                Console.WriteLine($"Offset table: TV format (at data.Length - {entryCount * 4})");
+                return tvOffsets;
+            }
+
+            throw new InvalidOperationException(
+                $"Cannot locate frame offset table. Data length={data.Length}, frameCount={frameCount}. " +
+                $"Tried TC (offset {tcTableStart}) and TV (offset {tvTableStart}).");
+        }
+
+        private static bool TryReadOffsetTable(byte[] data, int tableStart, int entryCount, int headerEnd, out int[] offsets)
+        {
+            offsets = Array.Empty<int>();
+            if (tableStart < headerEnd || tableStart + entryCount * 4 > data.Length)
+                return false;
+
+            var candidate = new int[entryCount];
+            for (int i = 0; i < entryCount; i++)
+                candidate[i] = BitConverter.ToInt32(data, tableStart + i * 4);
+
+            if (candidate[0] < headerEnd || candidate[0] >= data.Length)
+                return false;
+
+            for (int i = 1; i < entryCount; i++)
+            {
+                if (candidate[i] <= candidate[i - 1] || candidate[i] > data.Length)
+                    return false;
+                int frameSize = candidate[i] - candidate[i - 1];
+                if (frameSize < 1000 || frameSize > data.Length)
+                    return false;
+            }
+
+            offsets = candidate;
+            return true;
         }
     }
 
