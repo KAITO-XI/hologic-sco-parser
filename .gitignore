@@ -18,6 +18,7 @@ obj/
 
 # Project specific
 shelf/
+.sisyphus/
 
 # NuGet
 *.nupkg

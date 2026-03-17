@@ -1,4 +1,91 @@
-更新
+# Hologic SCO DICOM Parser
+
+Parse Hologic breast tomosynthesis SCO (Secondary Capture Object) files and export frames as PNG images.
+
+## Quick Start
+
+### 1. Build
+
+```bash
+dotnet build --configuration Release
+```
+
+### 2. Copy Dependencies
+
+Copy `jpegls-decoder.dll` to the build output directory:
+
+```bash
+copy d:\vcp-utility\output\win\jpegls-decoder.dll .\bin\Release\net8.0\
+```
+
+### 3. Run
+
+```bash
+# Basic usage
+.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm
+
+# Specify output directory
+.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm ./output
+
+# Use native decoder
+.\bin\Release\net8.0\hologic-sco-parser.exe sample.dcm ./output --native
+```
+
+### Usage
+
+```
+USAGE:
+  hologic-sco-parser <dicom-file> [output-dir] [options]
+
+ARGUMENTS:
+  <dicom-file>    Path to Hologic SCO DICOM file (.dcm)
+  [output-dir]    Output directory for PNG frames (default: ./output)
+
+OPTIONS:
+  --fodicom       Use fo-dicom decoder (default)
+  --native        Use native jpegls-decoder.dll
+
+REQUIREMENTS:
+  - jpegls-decoder.dll must be in the same directory as the executable
+  - Source: d:\vcp-utility\output\win\jpegls-decoder.dll
+```
+
+### Output
+
+The tool generates PNG files for each frame in the output directory:
+
+```
+output/
+└── sample/
+    ├── frame_0000_normalized.png
+    ├── frame_0001_normalized.png
+    └── ...
+```
+
+---
+
+## Updates
+20260317：
+1. 问题&现象
+部分 Hologic SCO 数据解析失败——帧偏移表定位错误，导致输出图像全部损坏（花屏/全黑）。
+根因分析：Hologic SCO 存在两种内部编码格式（TC / TV），二者的帧偏移表位置不同：
+| 对比项 | TC 格式 | TV 格式 |
+| --- | --- | --- |
+| 私有标签 (7E01,1002) 值 | HLXS (48 4C 58 53) | HLXP (48 4C 58 50) |
+| 二进制签名 (7E01,1012 首 8 字节) | GITT10TC | GITT10TV |
+| 帧偏移表位置 | data.Length - 1024（固定） | data.Length - (frameCount+1)*4（动态） |
+| 典型帧数 | 15 帧 | 30 帧 |
+| 典型分辨率 | 2560×4096 | 1664×2048 |
+原有代码硬编码使用 TC 策略（末尾前 1024 字节），遇到 TV 格式数据时偏移表读取位置错误。
+2. 解决方案
+新增 `LocateFrameOffsets()` + `TryReadOffsetTable()` 方法，实现 TC/TV 双策略自动检测：
+- 优先尝试 TC 策略（data.Length - 1024）
+- TC 验证失败则回退到 TV 策略（data.Length - (frameCount+1)*4）
+- 验证逻辑：检查偏移值单调递增、范围合法、帧大小合理（>1000 字节）
+- 两种策略均失败则抛出明确异常
+兼容性测试结果（9 个文件）：8 个多帧文件全部成功（6 TC + 2 TV），1 个单帧文件正确拒绝。
+
+---
 20260130：
 1. 问题&现象
 解析失败，解析工具内部报错 DicomTag (7e01,1010) isn't a sequence
@@ -86,6 +173,7 @@ Set corresponding values to 0028,0100 (16) and 0028,0102 (Bits Stored - 1), as w
 0x00 // Al = 0, Ah = 0 (no point transform)
 
 6. Locate the index to the frame positions in the encoded data. This starts 1024 bytes before the end of "data" and consists of a series of 4 byte little-endian values, giving the start of each frame relative to the start of data. It includes an extra value at the end to allow the calculation of the length of the last frame.
+[注：Dave Harvey 原文描述的是 TC 格式（HLXS）的偏移表位置。对于 TV 格式（HLXP），偏移表位于 data 末尾前 (frameCount+1)×4 字节处，而非固定 1024 字节。详见下方「解析步骤 - 步骤 5」。]
 7. Restruct each frame as JPEG-LS data, by extracting the encoded data from data[index[frame]] to data[index[frame+1]-1], then prepending the JPEG-LS data from step 5, and appending an EOI marker (FF, D9). If the frame length is odd, append an additional 00 byte. Each frame can now be packed as a new fragment into the new SOP instance (remembering to include a basic offset table as the first fragment).
 8. Add an 0002 group meta-header, indicating that the transfer syntax is 1.2.840.10008.1.2.4.81 (JPEG-LS in near-lossless mode)
 The positions of the important values in data are empirical, but the numbers of frames, width and height are well-established, as they vary between images, and are consistent. The values for precision (10) and NEAR (4), are less certain, as all images I have seen contain the same values, but their positions seem logical, so they are probably correct.
@@ -162,7 +250,11 @@ NEAR 值（最大误差）
 0x01,0x01,0x00,     // 扫描组件数、组件ID、映射表索引
 (NEAR值),0x00,0x00,0x00// NEAR值、交织模式、点变换
 5. 定位帧偏移，重构单帧数据
-- 帧偏移索引位置：「data」末尾前 1024 字节（由 4 字节小端序值组成，每个值对应一帧的起始偏移）
+- 帧偏移索引位置（TC/TV 双格式自动检测）：
+  - TC 格式（HLXS）：「data」末尾前 1024 字节（固定偏移）
+  - TV 格式（HLXP）：「data」末尾前 (frameCount+1)×4 字节（动态偏移，紧贴帧数据尾部）
+  - 检测逻辑：优先尝试 TC 策略，验证偏移值单调递增且范围合法；失败则回退 TV 策略
+- 偏移表结构：由 (frameCount+1) 个 4 字节小端序值组成，每个值对应一帧的起始偏移（额外的最后一个值用于计算末帧长度）
 - 单帧重构操作：
 1. 按偏移量提取单帧原始编码数据（data [偏移量 [帧号]] 至 data [偏移量 [帧号 + 1]-1]）
 2. 前缀添加步骤 4 构建的 JPEG-LS 标准头

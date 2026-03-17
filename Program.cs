@@ -8,18 +8,12 @@ namespace JpeglsDicomDecodeTest
     {
         static void Main(string[]? args)
         {
-            Console.WriteLine("=== Hologic DICOM JPEG-LS Decoder Test ===\n");
+            Console.WriteLine("=== Hologic SCO DICOM Parser ===");
+            Console.WriteLine("Parse Hologic breast tomosynthesis SCO files and export frames as PNG\n");
 
             if (args == null || args.Length < 1)
             {
-                Console.WriteLine("Usage: jpegls-dicom-decode-test <dicom-file-path> [output-directory] [--native|--fodicom]");
-                Console.WriteLine("\nOptions:");
-                Console.WriteLine("  --native    Use native vcp-utility-win.dll decoder");
-                Console.WriteLine("  --fodicom   Use fo-dicom.Codecs decoder (default)");
-                Console.WriteLine("\nExample:");
-                Console.WriteLine("  jpegls-dicom-decode-test sample.dcm");
-                Console.WriteLine("  jpegls-dicom-decode-test sample.dcm ./output");
-                Console.WriteLine("  jpegls-dicom-decode-test sample.dcm ./output --native");
+                PrintUsage();
                 return;
             }
 
@@ -133,6 +127,38 @@ namespace JpeglsDicomDecodeTest
                 Console.WriteLine("\nPress any key to exit...");
                 Console.ReadKey();
             }
+        }
+
+        static void PrintUsage()
+        {
+            Console.WriteLine("USAGE:");
+            Console.WriteLine("  hologic-sco-parser <dicom-file> [output-dir] [options]");
+            Console.WriteLine();
+            Console.WriteLine("ARGUMENTS:");
+            Console.WriteLine("  <dicom-file>    Path to Hologic SCO DICOM file (.dcm)");
+            Console.WriteLine("  [output-dir]    Output directory for PNG frames (default: ./output)");
+            Console.WriteLine();
+            Console.WriteLine("OPTIONS:");
+            Console.WriteLine("  --fodicom       Use fo-dicom decoder (default)");
+            Console.WriteLine("  --native        Use native jpegls-decoder.dll");
+            Console.WriteLine();
+            Console.WriteLine("EXAMPLES:");
+            Console.WriteLine("  # Basic usage");
+            Console.WriteLine("  hologic-sco-parser sample.dcm");
+            Console.WriteLine();
+            Console.WriteLine("  # Specify output directory");
+            Console.WriteLine("  hologic-sco-parser sample.dcm ./frames");
+            Console.WriteLine();
+            Console.WriteLine("  # Use native decoder");
+            Console.WriteLine("  hologic-sco-parser sample.dcm ./output --native");
+            Console.WriteLine();
+            Console.WriteLine("RUN FROM BUILD OUTPUT:");
+            Console.WriteLine("  # After building, run the executable directly:");
+            Console.WriteLine("  .\\bin\\Release\\net8.0\\hologic-sco-parser.exe sample.dcm ./output");
+            Console.WriteLine();
+            Console.WriteLine("REQUIREMENTS:");
+            Console.WriteLine("  - jpegls-decoder.dll must be in the same directory as the executable");
+            Console.WriteLine("  - Source: d:\\vcp-utility\\output\\win\\jpegls-decoder.dll");
         }
     }
 }
