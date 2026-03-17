@@ -32,6 +32,7 @@ packages/
 .DS_Store
 Thumbs.db
 desktop.ini
+nul
 
 # Test outputs
 output/
